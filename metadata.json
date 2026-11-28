@@ -1,0 +1,8 @@
+{
+  "name": "NeoRemote",
+  "description": "Universal Bluetooth TV Remote control for Android TV and smart screens with trackpad, media controls, and keyboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
