@@ -245,6 +245,9 @@ class BluetoothRemoteManager(private val context: Context) {
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
                     loadPairedDevices()
                     val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
+                    val reason = intent.getIntExtra("android.bluetooth.device.extra.REASON", -1)
+                    if (reason != -1) lastBondReason = reason
+                    appendLog("Bond state -> $state (reason $reason)")
                     val dev = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                     } else {
@@ -279,6 +282,7 @@ class BluetoothRemoteManager(private val context: Context) {
 
     private var isReceiverRegistered = false
     @Volatile private var hidAppRegistered = false
+    @Volatile private var lastBondReason = -1
 
     /** Call after the user grants Bluetooth permissions: services that were skipped at startup are started now. */
     fun onPermissionsGranted() {
@@ -811,6 +815,9 @@ class BluetoothRemoteManager(private val context: Context) {
                 // Step 1: If not paired, request bond
                 if (realDevice.bondState != BluetoothDevice.BOND_BONDED) {
                     appendLog("Requesting Bluetooth PIN pairing on TV screen...")
+                    lastBondReason = -1
+                    try { if (bluetoothAdapter.isDiscovering) bluetoothAdapter.cancelDiscovery() } catch (_: Exception) {}
+                    delay(600)
                     val started = realDevice.createBond()
                     if (!started) {
                         _connectionStatus.value = ConnectionStatus.DISCONNECTED
@@ -836,11 +843,23 @@ class BluetoothRemoteManager(private val context: Context) {
                     }
                     startBleHogpAdvertising()
                     _connectionStatus.value = ConnectionStatus.DISCONNECTED
+                    val why = when (lastBondReason) {
+                        1 -> "האימות נכשל"
+                        2 -> "הצימוד נדחה על ידי המכשיר"
+                        3 -> "הצימוד בוטל"
+                        4 -> "המכשיר השני לא זמין"
+                        5 -> "סריקה פעילה הפריעה"
+                        6 -> "אין תשובה מהמכשיר (פג הזמן)"
+                        7 -> "יותר מדי ניסיונות, נסה שוב בעוד דקה"
+                        8 -> "המכשיר השני ביטל את הצימוד"
+                        9 -> "הצימוד הוסר"
+                        else -> "לא התקבלה סיבה מהמערכת"
+                    }
                     _verificationState.value = VerificationState.Failed(
-                        "The TV did not accept pairing",
-                        "On the TV open Settings > Remotes & Accessories > Add accessory, keep that screen open, then tap the TV again here. If the phone is already listed on the TV, remove it there first."
+                        "הצימוד לטלוויזיה לא הושלם ($why)",
+                        "דרך 1: בטלוויזיה היכנס להגדרות > שלטים ואביזרים > הוספת אביזר ותשאיר את המסך פתוח, ואז לחץ שוב על הטלוויזיה כאן. דרך 2: לחץ כאן על 'הפוך לגלוי', ובטלוויזיה חפש את הטלפון בהוספת אביזר ואשר בשני הצדדים. אם הטלפון כבר ברשימה בטלוויזיה, הסר אותו משם קודם."
                     )
-                    appendLog("Pairing was not completed (TV refused or no answer)")
+                    appendLog("Pairing not completed, reason code $lastBondReason")
                     return@launch
                 }
 
