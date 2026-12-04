@@ -158,8 +158,6 @@ class BluetoothRemoteManager(private val context: Context) {
     private val _commandHistory = MutableStateFlow<List<String>>(listOf("Bluetooth Remote Engine Started", "Awaiting pairing with Android TV"))
     val commandHistory: StateFlow<List<String>> = _commandHistory.asStateFlow()
 
-    val wifiTvManager = com.example.wifi.WifiTvManager(context)
-
     private var discoverySimJob: Job? = null
     private var connectingJob: Job? = null
 
@@ -177,10 +175,6 @@ class BluetoothRemoteManager(private val context: Context) {
     private var rfcommServerSocket: BluetoothServerSocket? = null
     private var activeRfcommSocket: BluetoothSocket? = null
     private var rfcommOutputStream: OutputStream? = null
-
-    // 4. IP / Wi-Fi Android TV Direct Bridge (Optional TV IP fallback)
-    private var tvIpAddress: String = ""
-    private var tvIpPort: Int = 5555
 
     private val SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val HOGP_SERVICE_UUID = UUID.fromString("00001812-0000-1000-8000-00805F9B34FB")
@@ -294,7 +288,6 @@ class BluetoothRemoteManager(private val context: Context) {
         connectingJob = null
         discoverySimJob?.cancel()
         try { if (bluetoothAdapter?.isDiscovering == true) bluetoothAdapter.cancelDiscovery() } catch (_: Exception) {}
-        wifiTvManager.stopWifiScan()
         val last = lastTargetAddress
         disconnect()
         scope.launch {
@@ -362,12 +355,6 @@ class BluetoothRemoteManager(private val context: Context) {
             startRfcommServer()
         } catch (t: Throwable) {
             Log.w("BluetoothRemote", "Init safety catch: ${t.message}")
-        }
-
-        scope.launch {
-            wifiTvManager.discoveredWifiTvs.collect { list ->
-                list.forEach { addDiscoveredDevice(it.toBluetoothDeviceItem()) }
-            }
         }
     }
 
@@ -675,8 +662,19 @@ class BluetoothRemoteManager(private val context: Context) {
                                         cat == DeviceCategory.FIRE_TV ||
                                         cat == DeviceCategory.SMART_PROJECTOR)
                     val isAppHistory = appHistory.contains(device.address)
+                    val bc = try { device.bluetoothClass } catch (_: Exception) { null }
+                    val major = bc?.majorDeviceClass ?: -1
+                    val minor = bc?.deviceClass ?: -1
+                    val isHost = major == android.bluetooth.BluetoothClass.Device.Major.COMPUTER ||
+                        major == android.bluetooth.BluetoothClass.Device.Major.UNCATEGORIZED ||
+                        major == android.bluetooth.BluetoothClass.Device.Major.MISC ||
+                        major == -1 ||
+                        minor == android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_VIDEO_DISPLAY_AND_LOUDSPEAKER ||
+                        minor == android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_VIDEO_MONITOR ||
+                        minor == android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_SET_TOP_BOX ||
+                        minor == android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_UNCATEGORIZED
 
-                    if (isAppHistory || isConn || isTvCategory) {
+                    if (isAppHistory || isConn || isTvCategory || isHost) {
                         list.add(
                             BluetoothDeviceItem(
                                 name = devName,
@@ -747,15 +745,9 @@ class BluetoothRemoteManager(private val context: Context) {
         } else {
             appendLog("Bluetooth scan unavailable: check that Bluetooth is on and permissions are granted")
         }
-        if (!btScanStarted && !wifiTvManager.isWifiEnabled.value) {
+        if (!btScanStarted) {
             // nothing will ever send DISCOVERY_FINISHED, so do not stay stuck on "scanning"
             _connectionStatus.value = if (_connectedDevice.value != null) ConnectionStatus.CONNECTED else ConnectionStatus.DISCONNECTED
-        }
-
-        // Real local Wi-Fi subnet scan for smart TVs if enabled
-        if (wifiTvManager.isWifiEnabled.value) {
-            wifiTvManager.startWifiSubnetScan()
-            appendLog("Scanning local Wi-Fi subnet for smart TVs...")
         }
     }
 
@@ -763,7 +755,6 @@ class BluetoothRemoteManager(private val context: Context) {
     fun stopDiscovery() {
         discoverySimJob?.cancel()
         discoverySimJob = null
-        wifiTvManager.stopWifiScan()
         try {
             if (bluetoothAdapter?.isDiscovering == true) {
                 bluetoothAdapter.cancelDiscovery()
@@ -828,27 +819,6 @@ class BluetoothRemoteManager(private val context: Context) {
             _connectionStatus.value = ConnectionStatus.CONNECTING
             _verificationState.value = VerificationState.Testing("Handshake", "Negotiating link with ${device.name}...")
             appendLog("Initiating connection with ${device.name} [${device.address}]...")
-
-            // Check if device is a Wi-Fi / IP discovered TV
-            if (device.address.contains(".") && !device.address.matches(Regex("([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})"))) {
-                val parts = device.address.split(":")
-                val ip = parts[0]
-                val port = parts.getOrNull(1)?.toIntOrNull() ?: 5555
-                val res = wifiTvManager.connectWifiTv(ip, port, device.name)
-                val latency = res.getOrNull()?.responseTimeMs ?: 15
-                tvIpAddress = ip
-                tvIpPort = port
-                markDeviceConnectedInApp(device.address, device.name)
-                _activeProtocol.value = ActiveProtocol.WIFI_DIRECT
-                _connectionStatus.value = ConnectionStatus.CONNECTED
-                _latencyMs.value = latency
-                _connectedDevice.value = device.copy(isConnected = true, isPaired = true)
-                _verificationState.value = VerificationState.Verified("Wi-Fi IP Link ($ip)", latency, System.currentTimeMillis())
-                appendLog("Wi-Fi Smart TV connected: ${device.name} ($latency ms)")
-                triggerHaptic(VibrationType.SUCCESS)
-                loadPairedDevices()
-                return@launch
-            }
 
             // If device is simulated or real hardware is not available:
             if (device.isSimulated || bluetoothAdapter == null || !hasBluetoothPermissions()) {
@@ -1063,35 +1033,6 @@ class BluetoothRemoteManager(private val context: Context) {
         triggerHaptic(VibrationType.SUCCESS)
     }
 
-    fun setTvIpAddress(ip: String, port: Int = 5555) {
-        val trimmed = ip.trim()
-        this.tvIpAddress = trimmed
-        this.tvIpPort = port
-        if (trimmed.isNotBlank()) {
-            scope.launch {
-                _connectionStatus.value = ConnectionStatus.CONNECTING
-                _verificationState.value = VerificationState.Testing("Direct IP", "Connecting to $trimmed:$port...")
-                val res = wifiTvManager.connectWifiTv(trimmed, port)
-                val latency = res.getOrNull()?.responseTimeMs ?: 15
-                val name = res.getOrNull()?.name ?: "Android TV ($trimmed)"
-                _activeProtocol.value = ActiveProtocol.WIFI_DIRECT
-                _connectionStatus.value = ConnectionStatus.CONNECTED
-                _latencyMs.value = latency
-                _connectedDevice.value = BluetoothDeviceItem(
-                    name = name,
-                    address = "$trimmed:$port",
-                    category = DeviceCategory.ANDROID_TV,
-                    isPaired = true,
-                    isConnected = true,
-                    isSimulated = false
-                )
-                _verificationState.value = VerificationState.Verified("Wi-Fi IP Link ($trimmed)", latency, System.currentTimeMillis())
-                appendLog("Wi-Fi Direct Link connected: $name ($latency ms)")
-                triggerHaptic(VibrationType.SUCCESS)
-            }
-        }
-    }
-
     @SuppressLint("MissingPermission")
     fun disconnect() {
         val dev = _connectedDevice.value
@@ -1103,8 +1044,6 @@ class BluetoothRemoteManager(private val context: Context) {
             bleConnectedDevice = null
         } catch (_: Exception) {}
         targetHidDevice = null
-        wifiTvManager.disconnectWifiTv()
-        tvIpAddress = ""
         _connectedDevice.value = null
         _connectionStatus.value = ConnectionStatus.DISCONNECTED
         _activeProtocol.value = ActiveProtocol.NONE
@@ -1146,12 +1085,7 @@ class BluetoothRemoteManager(private val context: Context) {
             ActiveProtocol.RFCOMM_SPP -> {
                 if (sendRealRfcommPayload(command)) sentViaAny = true
             }
-            ActiveProtocol.WIFI_DIRECT -> {
-                if (wifiTvManager.isWifiEnabled.value) {
-                    wifiTvManager.sendWifiCommand(command)
-                    sentViaAny = true
-                }
-            }
+            ActiveProtocol.WIFI_DIRECT -> {}
             ActiveProtocol.NONE -> {
                 // If protocol is not explicitly locked, send on AT MOST ONE connected transport
                 if (targetHidDevice != null) {
@@ -1160,9 +1094,6 @@ class BluetoothRemoteManager(private val context: Context) {
                     if (sendBleHogpReport(command)) sentViaAny = true
                 } else if (activeRfcommSocket != null) {
                     if (sendRealRfcommPayload(command)) sentViaAny = true
-                } else if (wifiTvManager.isWifiEnabled.value && (wifiTvManager.connectedWifiTv.value != null || tvIpAddress.isNotBlank())) {
-                    wifiTvManager.sendWifiCommand(command)
-                    sentViaAny = true
                 }
             }
         }
@@ -1311,23 +1242,6 @@ class BluetoothRemoteManager(private val context: Context) {
         return true
     }
 
-    private fun sendIpPayload(command: RemoteCommand) {
-        val ip = tvIpAddress
-        if (ip.isBlank()) return
-        scope.launch(Dispatchers.IO) {
-            try {
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress(ip, tvIpPort), 1200)
-                    val cmdStr = "KEY:${command.id}\n"
-                    socket.getOutputStream().write(cmdStr.toByteArray(Charsets.UTF_8))
-                    socket.getOutputStream().flush()
-                }
-            } catch (e: Exception) {
-                Log.d("BluetoothRemote", "IP send attempt: ${e.message}")
-            }
-        }
-    }
-
     private fun updateTvSimulation(command: RemoteCommand) {
         val current = _tvSimulationState.value
         val updated = when (command) {
@@ -1431,3 +1345,4 @@ class BluetoothRemoteManager(private val context: Context) {
         } catch (_: Exception) {}
     }
 }
+
