@@ -811,8 +811,36 @@ class BluetoothRemoteManager(private val context: Context) {
                 // Step 1: If not paired, request bond
                 if (realDevice.bondState != BluetoothDevice.BOND_BONDED) {
                     appendLog("Requesting Bluetooth PIN pairing on TV screen...")
-                    realDevice.createBond()
+                    val started = realDevice.createBond()
+                    if (!started) {
+                        _connectionStatus.value = ConnectionStatus.DISCONNECTED
+                        _verificationState.value = VerificationState.Failed(
+                            "Pairing could not start",
+                            "Open the phone's Bluetooth settings, forget the TV if it is listed, then try again."
+                        )
+                        appendLog("createBond() returned false")
+                        return@launch
+                    }
                     _verificationState.value = VerificationState.Testing("Pairing", "Check your TV screen and tap 'Pair' on both devices!")
+                    // The bond receiver continues the connection when pairing succeeds (it cancels this job).
+                    // If pairing is refused or never answered, stop spinning and say what to do.
+                    var waited = 0
+                    var sawBonding = false
+                    while (waited < 60000) {
+                        delay(500)
+                        waited += 500
+                        val st = realDevice.bondState
+                        if (st == BluetoothDevice.BOND_BONDED) return@launch
+                        if (st == BluetoothDevice.BOND_BONDING) sawBonding = true
+                        if (st == BluetoothDevice.BOND_NONE && (sawBonding || waited >= 8000)) break
+                    }
+                    startBleHogpAdvertising()
+                    _connectionStatus.value = ConnectionStatus.DISCONNECTED
+                    _verificationState.value = VerificationState.Failed(
+                        "The TV did not accept pairing",
+                        "On the TV open Settings > Remotes & Accessories > Add accessory, keep that screen open, then tap the TV again here. If the phone is already listed on the TV, remove it there first."
+                    )
+                    appendLog("Pairing was not completed (TV refused or no answer)")
                     return@launch
                 }
 
