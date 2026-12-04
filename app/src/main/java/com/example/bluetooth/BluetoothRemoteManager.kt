@@ -278,6 +278,7 @@ class BluetoothRemoteManager(private val context: Context) {
     }
 
     private var isReceiverRegistered = false
+    @Volatile private var hidAppRegistered = false
 
     /** Call after the user grants Bluetooth permissions: services that were skipped at startup are started now. */
     fun onPermissionsGranted() {
@@ -379,6 +380,7 @@ class BluetoothRemoteManager(private val context: Context) {
 
         val callback = object : BluetoothHidDevice.Callback() {
             override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
+                hidAppRegistered = registered
                 appendLog(if (registered) "HID Remote ready (SDP registered)" else "HID Remote unlinked")
             }
 
@@ -816,34 +818,61 @@ class BluetoothRemoteManager(private val context: Context) {
 
                 // Step 2: Attempt Bluetooth Classic HID connection
                 var connectedSuccessfully = false
-                hidDevice?.let { hid ->
+                var hidRequested = false
+                val hid = hidDevice
+                if (hid != null) {
+                    // the HID app must be registered before the host accepts a connection
+                    if (!hidAppRegistered) {
+                        appendLog("HID app not registered yet, registering...")
+                        registerHidApp()
+                        var w = 0
+                        while (w < 3000 && !hidAppRegistered) { delay(250); w += 250 }
+                    }
                     targetHidDevice = realDevice
-                    val ok = hid.connect(realDevice)
-                    if (ok) {
-                        appendLog("Requested Classic HID connection to TV")
-                        connectedSuccessfully = true
-                    }
-                }
-
-                // Wait for the real HID link (the callback sets the protocol) instead of claiming success early
-                if (connectedSuccessfully) {
-                    var waited = 0
-                    while (waited < 12000 && _activeProtocol.value != ActiveProtocol.HID_CLASSIC) {
-                        delay(250)
-                        waited += 250
-                    }
-                    if (_activeProtocol.value == ActiveProtocol.HID_CLASSIC) {
+                    val already = try { hid.getConnectionState(realDevice) == BluetoothProfile.STATE_CONNECTED } catch (_: Exception) { false }
+                    if (already) {
+                        appendLog("HID already connected to ${device.name}")
+                        _activeProtocol.value = ActiveProtocol.HID_CLASSIC
+                        _connectionStatus.value = ConnectionStatus.CONNECTED
+                        _connectedDevice.value = device.copy(isConnected = true, isPaired = true)
+                        _verificationState.value = VerificationState.Verified("Bluetooth HID Classic", 8, System.currentTimeMillis())
                         markDeviceConnectedInApp(device.address, device.name)
                         loadPairedDevices()
-                    } else {
-                        _connectionStatus.value = ConnectionStatus.DISCONNECTED
-                        _verificationState.value = VerificationState.Failed(
-                            "The computer did not accept the Bluetooth connection",
-                            "On the PC open Bluetooth settings, remove NeoRemote if it is listed, then pair it again and retry."
-                        )
-                        appendLog("HID link not established within 12s")
+                        return@launch
                     }
-                    return@launch
+                    hidRequested = hid.connect(realDevice)
+                    appendLog("HID connect requested: $hidRequested (app registered=$hidAppRegistered)")
+                    if (hidRequested) {
+                        var waited = 0
+                        var retried = false
+                        while (waited < 15000 && _activeProtocol.value != ActiveProtocol.HID_CLASSIC) {
+                            delay(250)
+                            waited += 250
+                            if (!retried && waited >= 6000) {
+                                retried = true
+                                appendLog("HID connect retry")
+                                try { hid.connect(realDevice) } catch (_: Exception) {}
+                            }
+                        }
+                        if (_activeProtocol.value == ActiveProtocol.HID_CLASSIC) {
+                            markDeviceConnectedInApp(device.address, device.name)
+                            loadPairedDevices()
+                            return@launch
+                        }
+                        // Not confirmed: keep the target, stay usable like before, but say so honestly
+                        appendLog("HID link not confirmed after 15s; the host may still be accepting it")
+                        _activeProtocol.value = ActiveProtocol.HID_CLASSIC
+                        _connectionStatus.value = ConnectionStatus.CONNECTED
+                        _connectedDevice.value = device.copy(isConnected = true, isPaired = true)
+                        _latencyMs.value = 12
+                        _verificationState.value = VerificationState.Failed(
+                            "Link not confirmed by the device",
+                            "Try moving the pointer. If nothing moves: on the PC/TV remove NeoRemote from Bluetooth devices, pair it again, then connect."
+                        )
+                        markDeviceConnectedInApp(device.address, device.name)
+                        loadPairedDevices()
+                        return@launch
+                    }
                 }
 
                 // Step 3: Attempt RFCOMM Socket connection in background (only when HID is not available)

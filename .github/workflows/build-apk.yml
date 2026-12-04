@@ -36,14 +36,14 @@ jobs:
         id: apk
         run: |
           D=$(TZ=Asia/Jerusalem date +%F)
-          F=NeoRemote-v0.2-$D-debug.apk
+          F=NeoRemote-v0.3-$D-debug.apk
           mv app/build/outputs/apk/debug/*.apk "app/build/outputs/apk/debug/$F"
           echo "file=app/build/outputs/apk/debug/$F" >> "$GITHUB_OUTPUT"
-          echo "rel=NeoRemote v0.2 ($D) debug" >> "$GITHUB_OUTPUT"
+          echo "rel=NeoRemote v0.3 ($D) debug" >> "$GITHUB_OUTPUT"
       - name: Attach APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: debug-latest
           name: ${{ steps.apk.outputs.rel }}
-          body: Automatic debug APK build, version 0.2. Signed with a fresh debug key - for sideloading and testing only, not for Google Play.
+          body: Automatic debug APK build, version 0.3. Signed with a fresh debug key - for sideloading and testing only, not for Google Play.
           files: ${{ steps.apk.outputs.file }}
