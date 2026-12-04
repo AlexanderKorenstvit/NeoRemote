@@ -583,6 +583,7 @@ private fun RemoteMainContent(
                             onSelectThemeMode = { viewModel.setThemeMode(it) },
                             activeProtocol = activeProtocol,
                             onOpenVerification = { viewModel.setVerificationDialogVisible(true) },
+                            onResetConnection = { viewModel.resetConnection() },
                             commandHistory = commandHistory,
                             isWifiEnabled = isWifiEnabled,
                             onToggleWifi = onToggleWifi

@@ -91,6 +91,7 @@ fun RemoteSettingsView(
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     activeProtocol: ActiveProtocol,
     onOpenVerification: () -> Unit,
+    onResetConnection: () -> Unit = {},
     commandHistory: List<String>,
     isWifiEnabled: Boolean = true,
     onToggleWifi: () -> Unit = {},
@@ -743,6 +744,34 @@ fun RemoteSettingsView(
 
                 SettingsSection.DIAGNOSTICS -> {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        // Reset the whole Bluetooth connection state (clears stuck states and stale pairing)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(CyberSurface)
+                                .border(1.dp, NeonAmber.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                                .clickable { onResetConnection() }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (strings.isHe) "איפוס חיבור בלוטוס" else "Reset Bluetooth connection",
+                                    color = TextWhite,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (strings.isHe) "מנקה מצבים תקועים וצימוד ישן, ואז מצמדים מחדש" else "Clears stuck states and the old pairing, then pair again",
+                                    color = TextMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
                         // TV Communication Test & Active Protocol
                         Row(
                             modifier = Modifier

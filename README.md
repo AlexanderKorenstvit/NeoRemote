@@ -1,10 +1,11 @@
 # NeoRemote
 
-> **Current version: v0.6 (2026-12-04), debug build, not yet tested on a device.**
+> **Current version: v0.7 (2026-12-04), debug build, not yet tested on a device.**
 > Changes: air mouse over Bluetooth HID (no dropped moves, ordered reports, sub-pixel carry-over, no fallback to serial), Bluetooth services start right after permissions are granted, scan fixes (paired devices listed first, no stuck "scanning"), action toast auto-hides, TV panel text no longer clipped.
 
 | Version | Date | Notes |
 |---|---|---|
+| v0.7 | 2026-12-04 | Connection self-repair: merge duplicate devices by name, Reset Bluetooth connection (Settings > Diagnostics), clearer recovery messages (awaiting device test) |
 | v0.6 | 2026-12-04 | Connect: auto-forget stale pairing and re-pair, honest failure instead of fake connected, LE-address hint (awaiting device test) |
 | v0.5 | 2026-12-04 | Pairing: stop scan before pairing, show the system's failure reason, Hebrew guidance (awaiting device test) |
 | v0.4 | 2026-12-04 | Pairing no longer spins forever: detects refused/unanswered pairing and tells what to do on the TV (awaiting device test) |

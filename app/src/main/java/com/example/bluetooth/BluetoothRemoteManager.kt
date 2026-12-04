@@ -284,6 +284,45 @@ class BluetoothRemoteManager(private val context: Context) {
     @Volatile private var hidAppRegistered = false
     @Volatile private var lastBondReason = -1
     private val repairTried = mutableSetOf<String>()
+    @Volatile private var lastTargetAddress: String? = null
+
+    /** Full reset: drops every link, forgets the last attempted pairing, re-registers the HID app, clears stuck states. */
+    @SuppressLint("MissingPermission")
+    fun resetConnection() {
+        appendLog("Reset connection requested")
+        connectingJob?.cancel()
+        connectingJob = null
+        discoverySimJob?.cancel()
+        try { if (bluetoothAdapter?.isDiscovering == true) bluetoothAdapter.cancelDiscovery() } catch (_: Exception) {}
+        wifiTvManager.stopWifiScan()
+        val last = lastTargetAddress
+        disconnect()
+        scope.launch {
+            try {
+                if (last != null && bluetoothAdapter != null && hasBluetoothPermissions()) {
+                    val d = bluetoothAdapter.getRemoteDevice(last)
+                    if (d.bondState == BluetoothDevice.BOND_BONDED) {
+                        appendLog("Forgetting pairing with $last")
+                        forgetBond(d)
+                    }
+                }
+                try { hidDevice?.unregisterApp() } catch (_: Exception) {}
+                hidAppRegistered = false
+                delay(800)
+                if (hidDevice != null) registerHidApp() else setupHidDeviceProfile()
+            } catch (e: Throwable) {
+                Log.w("BluetoothRemote", "reset error: ${e.message}")
+            }
+            repairTried.clear()
+            mouseRemX = 0f; mouseRemY = 0f; scrollRem = 0f
+            _discoveredDevices.value = emptyList()
+            _connectionStatus.value = ConnectionStatus.DISCONNECTED
+            _activeProtocol.value = ActiveProtocol.NONE
+            _verificationState.value = VerificationState.Idle
+            loadPairedDevices()
+            appendLog("Connection reset done. Pair the TV again.")
+        }
+    }
 
     /** Forget a pairing on the phone (the TV may have forgotten it already, which makes connect fail silently). */
     private fun forgetBond(dev: BluetoothDevice): Boolean {
@@ -737,6 +776,16 @@ class BluetoothRemoteManager(private val context: Context) {
     }
 
     fun addDiscoveredDevice(item: BluetoothDeviceItem) {
+        // Merge duplicates: the same name under another address as an already paired device is the same TV
+        try {
+            if (bluetoothAdapter != null && hasBluetoothPermissions() && !item.isPaired && !item.name.startsWith("Unknown")) {
+                val dup = bluetoothAdapter.bondedDevices?.any { it.name == item.name && it.address != item.address } == true
+                if (dup) {
+                    appendLog("Merged duplicate '${item.name}' (${item.address}) into the paired entry")
+                    return
+                }
+            }
+        } catch (_: Exception) {}
         val current = _discoveredDevices.value.toMutableList()
         val index = current.indexOfFirst { it.address == item.address }
         if (index >= 0) {
@@ -823,6 +872,7 @@ class BluetoothRemoteManager(private val context: Context) {
             try {
                 val realDevice = bluetoothAdapter.getRemoteDevice(device.address)
 
+                lastTargetAddress = device.address
                 val devType = realDevice.type
                 appendLog("Device type: ${when (devType) { 1 -> "classic"; 2 -> "LE only"; 3 -> "dual"; else -> "unknown" }}")
                 // Step 1: If not paired, request bond

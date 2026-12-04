@@ -247,6 +247,12 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
         _connectingDeviceAddress.value = null
     }
 
+    fun resetConnection() {
+        bluetoothManager.resetConnection()
+        _connectingDeviceAddress.value = null
+        _isVerificationDialogVisible.value = false
+    }
+
     fun disconnect() {
         bluetoothManager.disconnect()
         _connectingDeviceAddress.value = null
