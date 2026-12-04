@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.applet.ddobvp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "0.7"
+    versionCode = 8
+    versionName = "0.8"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -126,6 +126,7 @@ dependencies {
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
+  implementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
@@ -142,3 +143,4 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
 }
+
