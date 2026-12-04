@@ -1,10 +1,11 @@
 # NeoRemote
 
-> **Current version: v0.7 (2026-12-04), debug build, not yet tested on a device.**
-> Changes: air mouse over Bluetooth HID (no dropped moves, ordered reports, sub-pixel carry-over, no fallback to serial), Bluetooth services start right after permissions are granted, scan fixes (paired devices listed first, no stuck "scanning"), action toast auto-hides, TV panel text no longer clipped.
+> **Current version: v0.8 (2026-12-04), debug build, not yet tested on a device.**
+> New: Wi-Fi TV mode using the Android TV Remote Protocol v2 (the same protocol as the Google TV phone app): no Bluetooth pairing. Pick the TV (auto-discovered or by IP), type the 6-character code shown on the TV, and use a simple remote screen. The old Bluetooth screens remain available from a link at the bottom of the Wi-Fi screen.
 
 | Version | Date | Notes |
 |---|---|---|
+| v0.8 | 2026-12-04 | New default screen: Wi-Fi Android TV Remote v2 (discovery, 6-char pairing code, simple remote). Bluetooth mode kept as secondary (awaiting device test) |
 | v0.7 | 2026-12-04 | Connection self-repair: merge duplicate devices by name, Reset Bluetooth connection (Settings > Diagnostics), clearer recovery messages (awaiting device test) |
 | v0.6 | 2026-12-04 | Connect: auto-forget stale pairing and re-pair, honest failure instead of fake connected, LE-address hint (awaiting device test) |
 | v0.5 | 2026-12-04 | Pairing: stop scan before pairing, show the system's failure reason, Hebrew guidance (awaiting device test) |
@@ -104,3 +105,10 @@ Requirements: Android Studio (latest stable), JDK 11+, Android SDK 36.
 ## Project status
 
 Working prototype, not yet published. Known gaps are tracked as GitHub issues: the package is still the AI Studio template (`com.example` namespace, generated applicationId), the Room/Retrofit layers are declared but not yet used, and real-device interoperability testing across TV brands is the next milestone.
+
+
+
+## Wi-Fi TV mode (v0.8)
+
+Independent Kotlin implementation of the Android TV Remote Protocol v2: pairing on TCP 6467 (TLS, client certificate, 6-character code shown on the TV), remote keys on TCP 6466 (length-prefixed protobuf), TVs found via mDNS `_androidtvremote2._tcp`.
+Protocol knowledge from the public descriptions and from the open-source projects tronikos/androidtvremote2 (Apache-2.0) and louis49/androidtv-remote (MIT). No code copied. Uses BouncyCastle (MIT-style license) to create the client certificate.
