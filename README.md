@@ -1,5 +1,13 @@
 # NeoRemote
 
+> **Current version: v0.2 (2026-12-04), debug build, not yet tested on a device.**
+> Changes: air mouse over Bluetooth HID (no dropped moves, ordered reports, sub-pixel carry-over, no fallback to serial), Bluetooth services start right after permissions are granted, scan fixes (paired devices listed first, no stuck "scanning"), action toast auto-hides, TV panel text no longer clipped.
+
+| Version | Date | Notes |
+|---|---|---|
+| v0.2 | 2026-12-04 | Mouse and Bluetooth scan fixes, UI overlap fixes (awaiting device test) |
+| v0.1 | 2026-11-30 | First debug build |
+
 **Turn your Android phone into a complete smart TV remote.**
 
 NeoRemote connects to Android TV, Google TV, Fire TV, smart projectors and generic Bluetooth HID receivers over Bluetooth Classic HID, Bluetooth LE (HOGP) or your local WiFi network, and gives you every key a real remote has, plus a trackpad, a keyboard and quick app shortcuts.
