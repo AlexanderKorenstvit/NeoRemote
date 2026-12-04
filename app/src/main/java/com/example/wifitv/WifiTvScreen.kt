@@ -120,7 +120,7 @@ fun WifiTvScreen(c: WifiTvController, onBluetoothMode: () -> Unit) {
 }
 
 @Composable
-private fun FindStep(c: WifiTvController, onBluetoothMode: () -> Unit) {
+private fun androidx.compose.foundation.layout.ColumnScope.FindStep(c: WifiTvController, onBluetoothMode: () -> Unit) {
     var ip by remember { mutableStateOf(c.lastHost) }
     Spacer(Modifier.height(16.dp))
     Icon(Icons.Filled.Tv, contentDescription = null, modifier = Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
