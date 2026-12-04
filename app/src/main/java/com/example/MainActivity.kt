@@ -1,67 +1,77 @@
 package com.example
 
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.content.Intent
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import com.example.wifitv.WifiTvController
-import com.example.wifitv.WifiTvScreen
-import com.example.ui.RemoteMainScreen
-import com.example.ui.theme.MyApplicationTheme
-import com.example.viewmodel.RemoteViewModel
+import com.example.app.NeoApp
+import com.example.app.NeoTheme
+import com.example.app.NeoViewModel
 
 class MainActivity : ComponentActivity() {
 
-    private val viewModel: RemoteViewModel by viewModels()
-    private val wifiTv by lazy { WifiTvController(applicationContext) }
+    private val vm: NeoViewModel by viewModels()
 
-    override fun onDestroy() {
-        super.onDestroy()
-        if (isFinishing) wifiTv.close()
+    private val discoverable = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        vm.refreshBluetooth()
+    }
+
+    private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        vm.onPermissionsGranted()
+        if (vm.hasPermissions()) requestVisible()
+    }
+
+    private fun requestVisible() {
+        try {
+            val i = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 3600)
+            discoverable.launch(i)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun neededPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_SCAN)
+        else emptyArray()
+
+    private fun makeVisible() {
+        if (vm.hasPermissions()) requestVisible() else perms.launch(neededPermissions())
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (vm.hasPermissions()) vm.refreshBluetooth()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
+        if (savedInstanceState == null) makeVisible()
         setContent {
-            val accentIndex by viewModel.accentColorIndex.collectAsState()
-            val currentLanguage by viewModel.currentLanguage.collectAsState()
-            val themeMode by viewModel.themeMode.collectAsState()
-
-            val layoutDirection = if (currentLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-
-            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-                MyApplicationTheme(themeMode = themeMode, accentIndex = accentIndex) {
-                    var bluetoothMode by rememberSaveable { mutableStateOf(false) }
-                    if (bluetoothMode) {
-                        Box {
-                            RemoteMainScreen(viewModel = viewModel)
-                            TextButton(
-                                onClick = { bluetoothMode = false },
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                            ) { Text("חזרה למצב Wi-Fi (טלוויזיה)") }
-                        }
-                    } else {
-                        WifiTvScreen(c = wifiTv, onBluetoothMode = { bluetoothMode = true })
-                    }
+            val lang by vm.language.collectAsState()
+            val dir = if (lang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides dir) {
+                NeoTheme {
+                    NeoApp(vm = vm, onMakeVisible = { makeVisible() })
                 }
             }
         }
     }
 }
-
