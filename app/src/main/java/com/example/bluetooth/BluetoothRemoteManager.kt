@@ -994,6 +994,9 @@ class BluetoothRemoteManager(private val context: Context) {
                             "בהגדרות הבלוטוס של הטלפון בטל צימוד ל'TV - סלון' (כל הרשומות), בטלוויזיה הסר את הטלפון אם הוא ברשימה, ואז לחץ כאן על 'הפוך לגלוי' והצמד מהטלוויזיה.$typeNote"
                         )
                         return@launch
+                    }
+                }
+
                 // Step 3: Attempt RFCOMM Socket connection in background (only when HID is not available)
                 withContext(Dispatchers.IO) {
                     try {
