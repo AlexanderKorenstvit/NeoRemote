@@ -39,6 +39,7 @@ import com.example.model.TvScreenSimulationState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -228,7 +229,8 @@ class BluetoothRemoteManager(private val context: Context) {
                             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                         }
                     val rssi = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE).toInt()
-                    device?.let { handleDiscoveredDevice(it, rssi) }
+                    val extraName = intent.getStringExtra(BluetoothDevice.EXTRA_NAME)
+                    device?.let { handleDiscoveredDevice(it, rssi, extraName) }
                 }
                 BluetoothAdapter.ACTION_DISCOVERY_STARTED -> {
                     _connectionStatus.value = ConnectionStatus.SCANNING
@@ -276,6 +278,25 @@ class BluetoothRemoteManager(private val context: Context) {
     }
 
     private var isReceiverRegistered = false
+
+    /** Call after the user grants Bluetooth permissions: services that were skipped at startup are started now. */
+    fun onPermissionsGranted() {
+        try {
+            if (!isReceiverRegistered) registerBroadcastReceiver()
+            if (hidDevice == null) setupHidDeviceProfile()
+            if (gattServer == null) setupBleGattServer()
+            if (rfcommServerSocket == null) startRfcommServer()
+            loadPairedDevices()
+        } catch (t: Throwable) {
+            Log.w("BluetoothRemote", "onPermissionsGranted: ${t.message}")
+        }
+    }
+
+    // Mouse reports are sent in order from one thread, with sub-pixel remainders carried over
+    private val hidDispatcher = java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private var mouseRemX = 0f
+    private var mouseRemY = 0f
+    private var scrollRem = 0f
 
     init {
         try {
@@ -548,7 +569,7 @@ class BluetoothRemoteManager(private val context: Context) {
                             isSimulated = false
                         )
                         _connectionStatus.value = ConnectionStatus.CONNECTED
-                        _activeProtocol.value = ActiveProtocol.RFCOMM_SPP
+                        if (_activeProtocol.value != ActiveProtocol.HID_CLASSIC) _activeProtocol.value = ActiveProtocol.RFCOMM_SPP
                         _latencyMs.value = 10
                         _verificationState.value = VerificationState.Verified("Bluetooth Serial SPP", 10, System.currentTimeMillis())
                         appendLog("TV Connected via Serial SPP: $devName")
@@ -654,15 +675,25 @@ class BluetoothRemoteManager(private val context: Context) {
         _connectionStatus.value = ConnectionStatus.SCANNING
         appendLog("Scanning radio airwaves for nearby Android TVs and screens...")
 
+        var btScanStarted = false
         if (bluetoothAdapter != null && hasBluetoothPermissions() && isBluetoothEnabled()) {
             try {
+                // already-paired devices show up immediately
+                bluetoothAdapter.bondedDevices?.forEach { handleDiscoveredDevice(it, 0) }
                 if (bluetoothAdapter.isDiscovering) {
                     bluetoothAdapter.cancelDiscovery()
                 }
-                bluetoothAdapter.startDiscovery()
+                btScanStarted = bluetoothAdapter.startDiscovery()
+                if (!btScanStarted) appendLog("Bluetooth scan could not start")
             } catch (e: Exception) {
                 appendLog("Scan error: ${e.message}")
             }
+        } else {
+            appendLog("Bluetooth scan unavailable: check that Bluetooth is on and permissions are granted")
+        }
+        if (!btScanStarted && !wifiTvManager.isWifiEnabled.value) {
+            // nothing will ever send DISCOVERY_FINISHED, so do not stay stuck on "scanning"
+            _connectionStatus.value = if (_connectedDevice.value != null) ConnectionStatus.CONNECTED else ConnectionStatus.DISCONNECTED
         }
 
         // Real local Wi-Fi subnet scan for smart TVs if enabled
@@ -701,8 +732,8 @@ class BluetoothRemoteManager(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun handleDiscoveredDevice(device: BluetoothDevice, rssi: Int) {
-        val name = device.name ?: "Unknown (${device.address.takeLast(5)})"
+    private fun handleDiscoveredDevice(device: BluetoothDevice, rssi: Int, extraName: String? = null) {
+        val name = device.name ?: extraName ?: "Unknown (${device.address.takeLast(5)})"
         val item = BluetoothDeviceItem(
             name = name,
             address = device.address,
@@ -794,7 +825,28 @@ class BluetoothRemoteManager(private val context: Context) {
                     }
                 }
 
-                // Step 3: Attempt RFCOMM Socket connection in background
+                // Wait for the real HID link (the callback sets the protocol) instead of claiming success early
+                if (connectedSuccessfully) {
+                    var waited = 0
+                    while (waited < 12000 && _activeProtocol.value != ActiveProtocol.HID_CLASSIC) {
+                        delay(250)
+                        waited += 250
+                    }
+                    if (_activeProtocol.value == ActiveProtocol.HID_CLASSIC) {
+                        markDeviceConnectedInApp(device.address, device.name)
+                        loadPairedDevices()
+                    } else {
+                        _connectionStatus.value = ConnectionStatus.DISCONNECTED
+                        _verificationState.value = VerificationState.Failed(
+                            "The computer did not accept the Bluetooth connection",
+                            "On the PC open Bluetooth settings, remove NeoRemote if it is listed, then pair it again and retry."
+                        )
+                        appendLog("HID link not established within 12s")
+                    }
+                    return@launch
+                }
+
+                // Step 3: Attempt RFCOMM Socket connection in background (only when HID is not available)
                 withContext(Dispatchers.IO) {
                     try {
                         val socket = realDevice.createRfcommSocketToServiceRecord(SPP_UUID)
@@ -917,15 +969,17 @@ class BluetoothRemoteManager(private val context: Context) {
     fun sendCommand(command: RemoteCommand) {
         val now = System.currentTimeMillis()
         // Prevent accidental hardware touch bounce / rapid double trigger within 75ms
-        if (command.id == lastDispatchedCommandId && (now - lastCommandTimestamp) < 75L) {
+        val isPointerStream = command is RemoteCommand.MouseMove || command is RemoteCommand.MouseScroll
+        if (!isPointerStream && command.id == lastDispatchedCommandId && (now - lastCommandTimestamp) < 75L) {
             return
         }
-        lastCommandTimestamp = now
-        lastDispatchedCommandId = command.id
-
-        triggerHaptic(VibrationType.KEYPRESS)
-        _lastSentCommand.value = command.label
-        _latencyMs.value = (6..14).random()
+        if (!isPointerStream) {
+            lastCommandTimestamp = now
+            lastDispatchedCommandId = command.id
+            triggerHaptic(VibrationType.KEYPRESS)
+            _lastSentCommand.value = command.label
+            _latencyMs.value = (6..14).random()
+        }
 
         var sentViaAny = false
 
@@ -977,7 +1031,7 @@ class BluetoothRemoteManager(private val context: Context) {
         val hid = hidDevice ?: return false
         val dev = targetHidDevice ?: return false
 
-        scope.launch(Dispatchers.IO) {
+        scope.launch(hidDispatcher) {
             try {
                 when (command) {
                     // Send clean single-event HID report without duplicating consumer controls
@@ -1003,9 +1057,18 @@ class BluetoothRemoteManager(private val context: Context) {
                     is RemoteCommand.Guide -> sendConsumerCode(hid, dev, 0x008D)
                     is RemoteCommand.Number -> sendKeyboardKey(hid, dev, (command.hidUsageCode).toByte())
                     is RemoteCommand.MouseMove -> {
-                        val dx = command.dx.toInt().coerceIn(-127, 127).toByte()
-                        val dy = command.dy.toInt().coerceIn(-127, 127).toByte()
-                        hid.sendReport(dev, 2, byteArrayOf(0, dx, dy, 0))
+                        var fx = command.dx + mouseRemX
+                        var fy = command.dy + mouseRemY
+                        // send big moves in several reports so nothing is clipped at 127
+                        while (kotlin.math.abs(fx) >= 1f || kotlin.math.abs(fy) >= 1f) {
+                            val ix = fx.toInt().coerceIn(-127, 127)
+                            val iy = fy.toInt().coerceIn(-127, 127)
+                            hid.sendReport(dev, 2, byteArrayOf(0, ix.toByte(), iy.toByte(), 0))
+                            fx -= ix
+                            fy -= iy
+                        }
+                        mouseRemX = fx
+                        mouseRemY = fy
                     }
                     is RemoteCommand.MouseClick -> {
                         val buttonMask = (if (command.isLeft) 1 else 2).toByte()
@@ -1014,8 +1077,10 @@ class BluetoothRemoteManager(private val context: Context) {
                         hid.sendReport(dev, 2, byteArrayOf(0, 0, 0, 0))
                     }
                     is RemoteCommand.MouseScroll -> {
-                        val wheel = command.dy.toInt().coerceIn(-127, 127).toByte()
-                        hid.sendReport(dev, 2, byteArrayOf(0, 0, 0, wheel))
+                        val fw = command.dy / 8f + scrollRem
+                        val iw = fw.toInt().coerceIn(-127, 127)
+                        scrollRem = fw - iw
+                        if (iw != 0) hid.sendReport(dev, 2, byteArrayOf(0, 0, 0, iw.toByte()))
                     }
                     else -> {}
                 }

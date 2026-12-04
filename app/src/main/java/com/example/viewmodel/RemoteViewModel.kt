@@ -255,6 +255,11 @@ class RemoteViewModel(application: Application) : AndroidViewModel(application) 
 
     fun hasPermissions(): Boolean = bluetoothManager.hasBluetoothPermissions()
 
+    fun onPermissionsResult() {
+        if (bluetoothManager.hasBluetoothPermissions()) bluetoothManager.onPermissionsGranted()
+        bluetoothManager.loadPairedDevices()
+    }
+
     fun isBluetoothEnabled(): Boolean = bluetoothManager.isBluetoothEnabled()
 
     fun isPhoneConnectedToWifi(): Boolean = bluetoothManager.wifiTvManager.isDeviceConnectedToWifi()

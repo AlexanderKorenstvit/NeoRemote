@@ -62,8 +62,20 @@ fun UserActionToast(
 ) {
     val accentColor = MaterialTheme.colorScheme.primary
 
+    // Show the confirmation briefly, then hide it so it never covers the controls below
+    val toastState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(lastActionText, connectionStatus) {
+        if (!lastActionText.isNullOrBlank() && lastActionText != "Ready") {
+            toastState.value = true
+            kotlinx.coroutines.delay(1800)
+            toastState.value = false
+        } else {
+            toastState.value = false
+        }
+    }
+
     AnimatedVisibility(
-        visible = !lastActionText.isNullOrBlank(),
+        visible = toastState.value,
         enter = slideInVertically { it } + fadeIn(),
         exit = slideOutVertically { it } + fadeOut(),
         modifier = modifier

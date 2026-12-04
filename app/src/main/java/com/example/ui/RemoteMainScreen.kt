@@ -159,6 +159,7 @@ fun RemoteMainScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        viewModel.onPermissionsResult()
         viewModel.refreshPairedDevices()
     }
 

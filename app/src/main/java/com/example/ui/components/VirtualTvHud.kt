@@ -245,7 +245,7 @@ fun VirtualTvHud(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(84.dp)
+                        .height(104.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(CyberSurface)
                         .border(1.5.dp, CyberSurfaceBorder, RoundedCornerShape(10.dp))
@@ -265,7 +265,7 @@ fun VirtualTvHud(
                         Column(
                             modifier = Modifier
                                 .matchParentSize()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             // Top Bar of TV: App Name & Channel
@@ -306,7 +306,7 @@ fun VirtualTvHud(
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(CyberSurfaceElevated.copy(alpha = 0.95f))
                                     .rgbAmbientGlow(RoundedCornerShape(6.dp), 1.dp)
-                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                                    .padding(horizontal = 10.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = state.lastAction,
