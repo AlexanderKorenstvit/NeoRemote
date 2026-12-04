@@ -1,11 +1,11 @@
 # NeoRemote
 
-> **Current version: v1.0 (2026-12-05), debug build, not yet tested on a device.**
+> **Current version: v1.0 (2026-12-04), debug build, not yet tested on a device.**
 > One app, one page. The phone is the remote for Android TV / Google TV over Wi-Fi and for any TV or PC over Bluetooth, and the app picks the method per device.
 
 | Version | Date | Notes |
 |---|---|---|
-| v1.0 | 2026-12-05 | One unified app: one device list, one light single-page remote, automatic Wi-Fi or Bluetooth per device, phone stays discoverable for Bluetooth pairing, no Bluetooth scan, Hebrew / Russian / English (awaiting device test) |
+| v1.0 | 2026-12-04 | One unified app: one device list, one light single-page remote, automatic Wi-Fi or Bluetooth per device, phone stays discoverable for Bluetooth pairing, no Bluetooth scan, Hebrew / Russian / English (awaiting device test) |
 | v0.8 | 2026-12-04 | New default screen: Wi-Fi Android TV Remote v2 (discovery, 6-char pairing code, simple remote). Bluetooth mode kept as secondary (awaiting device test) |
 | v0.7 | 2026-12-04 | Connection self-repair: merge duplicate devices by name, Reset Bluetooth connection (Settings > Diagnostics), clearer recovery messages (awaiting device test) |
 | v0.6 | 2026-12-04 | Connect: auto-forget stale pairing and re-pair, honest failure instead of fake connected, LE-address hint (awaiting device test) |
