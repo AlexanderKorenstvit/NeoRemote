@@ -283,6 +283,17 @@ class BluetoothRemoteManager(private val context: Context) {
     private var isReceiverRegistered = false
     @Volatile private var hidAppRegistered = false
     @Volatile private var lastBondReason = -1
+    private val repairTried = mutableSetOf<String>()
+
+    /** Forget a pairing on the phone (the TV may have forgotten it already, which makes connect fail silently). */
+    private fun forgetBond(dev: BluetoothDevice): Boolean {
+        return try {
+            dev.javaClass.getMethod("removeBond").invoke(dev) as? Boolean ?: false
+        } catch (e: Throwable) {
+            Log.w("BluetoothRemote", "removeBond failed: ${e.message}")
+            false
+        }
+    }
 
     /** Call after the user grants Bluetooth permissions: services that were skipped at startup are started now. */
     fun onPermissionsGranted() {
@@ -812,6 +823,8 @@ class BluetoothRemoteManager(private val context: Context) {
             try {
                 val realDevice = bluetoothAdapter.getRemoteDevice(device.address)
 
+                val devType = realDevice.type
+                appendLog("Device type: ${when (devType) { 1 -> "classic"; 2 -> "LE only"; 3 -> "dual"; else -> "unknown" }}")
                 // Step 1: If not paired, request bond
                 if (realDevice.bondState != BluetoothDevice.BOND_BONDED) {
                     appendLog("Requesting Bluetooth PIN pairing on TV screen...")
@@ -902,26 +915,35 @@ class BluetoothRemoteManager(private val context: Context) {
                             }
                         }
                         if (_activeProtocol.value == ActiveProtocol.HID_CLASSIC) {
+                            repairTried.remove(device.address)
                             markDeviceConnectedInApp(device.address, device.name)
                             loadPairedDevices()
                             return@launch
                         }
-                        // Not confirmed: keep the target, stay usable like before, but say so honestly
-                        appendLog("HID link not confirmed after 15s; the host may still be accepting it")
-                        _activeProtocol.value = ActiveProtocol.HID_CLASSIC
-                        _connectionStatus.value = ConnectionStatus.CONNECTED
-                        _connectedDevice.value = device.copy(isConnected = true, isPaired = true)
-                        _latencyMs.value = 12
+                        // Not confirmed. Most common cause: the TV forgot this phone but the phone still holds the old pairing.
+                        appendLog("HID link not confirmed after 15s")
+                        if (repairTried.add(device.address)) {
+                            appendLog("Forgetting the old pairing and pairing again...")
+                            _verificationState.value = VerificationState.Testing("Pairing", "מנקה צימוד ישן ומצמד מחדש. אשר את הקוד בטלוויזיה ובטלפון.")
+                            try { hid.disconnect(realDevice) } catch (_: Exception) {}
+                            val removed = forgetBond(realDevice)
+                            var w = 0
+                            while (removed && w < 5000 && realDevice.bondState != BluetoothDevice.BOND_NONE) { delay(250); w += 250 }
+                            if (removed) {
+                                connectToDevice(device)   // goes through the pairing step now
+                                return@launch
+                            }
+                        }
+                        repairTried.remove(device.address)
+                        targetHidDevice = null
+                        _connectionStatus.value = ConnectionStatus.DISCONNECTED
+                        _activeProtocol.value = ActiveProtocol.NONE
+                        val typeNote = if (devType == 2) " הכתובת הזו היא Bluetooth LE בלבד (מצב הוספת אביזר), והטלפון לא יכול לשמש בה כעכבר או מקלדת קלאסית. נסה את הרשומה של הטלוויזיה בכתובת אחרת, או 'הפוך לגלוי' ובטלוויזיה חפש את הטלפון." else ""
                         _verificationState.value = VerificationState.Failed(
-                            "Link not confirmed by the device",
-                            "Try moving the pointer. If nothing moves: on the PC/TV remove NeoRemote from Bluetooth devices, pair it again, then connect."
+                            "החיבור לטלוויזיה לא הוקם",
+                            "בהגדרות הבלוטוס של הטלפון בטל צימוד ל'TV - סלון' (כל הרשומות), בטלוויזיה הסר את הטלפון אם הוא ברשימה, ואז לחץ כאן על 'הפוך לגלוי' והצמד מהטלוויזיה.$typeNote"
                         )
-                        markDeviceConnectedInApp(device.address, device.name)
-                        loadPairedDevices()
                         return@launch
-                    }
-                }
-
                 // Step 3: Attempt RFCOMM Socket connection in background (only when HID is not available)
                 withContext(Dispatchers.IO) {
                     try {
