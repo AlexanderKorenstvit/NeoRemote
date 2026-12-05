@@ -14,7 +14,6 @@ import com.example.model.BluetoothDeviceItem
 import com.example.model.ConnectionStatus
 import com.example.model.RemoteCommand
 import com.example.model.DeviceCategory
-import com.example.bluetooth.VerificationState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -124,9 +123,11 @@ class NeoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ---- connection state ----
+    val hidReady: StateFlow<Boolean?> = manager.hidReady
+
     val conn: StateFlow<Conn> = combine(
-        atv.state, manager.connectionStatus, manager.connectedDevice, manager.verificationState
-    ) { a, status, btDev, ver ->
+        atv.state, manager.connectionStatus, manager.connectedDevice, manager.failure
+    ) { a, status, btDev, fail ->
         when {
             a is AtvState.Connected -> Conn.Connected(a.name, Method.WIFI)
             status == ConnectionStatus.CONNECTED && btDev != null -> Conn.Connected(btDev.name, Method.BLUETOOTH)
@@ -134,7 +135,7 @@ class NeoViewModel(application: Application) : AndroidViewModel(application) {
             a is AtvState.Connecting -> Conn.Connecting(a.name)
             status == ConnectionStatus.CONNECTING -> Conn.Connecting(pendingBtName ?: "")
             a is AtvState.Failed -> Conn.Failed(a.msg)
-            ver is VerificationState.Failed -> Conn.Failed(Msg(ver.reason + ". " + ver.recommendation, ver.reason + ". " + ver.recommendation))
+            fail != null -> Conn.Failed(fail)
             else -> Conn.None
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, Conn.None)
@@ -192,7 +193,7 @@ class NeoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearError() {
         if (atv.state.value is AtvState.Failed) atv.disconnect()
-        if (manager.verificationState.value is VerificationState.Failed) manager.cancelConnecting()
+        manager.clearFailure()
     }
 
     fun disconnect() {
@@ -203,8 +204,10 @@ class NeoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun forgetDevice(d: UnifiedDevice) {
         d.wifiHost?.let { atv.forgetTv(it) }
-        d.bt?.let { manager.removeDeviceFromHistory(it.address); manager.loadPairedDevices() }
+        d.bt?.let { manager.removeDeviceFromHistory(it.address) }
     }
+
+    fun pairBtAddress(mac: String) { clearError(); pendingBtName = mac.trim().uppercase(); manager.pairByAddress(mac) }
 
     fun resetBluetooth() = manager.resetConnection()
     fun forgetWifiPairing() = atv.forgetPairing()
