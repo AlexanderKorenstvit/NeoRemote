@@ -1,10 +1,11 @@
 # NeoRemote
 
-> **Current version: v1.0 (2026-12-04), debug build, not yet tested on a device.**
+> **Current version: v1.1 (2026-12-05), debug build, not yet tested on a device.**
 > One app, one page. The phone is the remote for Android TV / Google TV over Wi-Fi and for any TV or PC over Bluetooth, and the app picks the method per device.
 
 | Version | Date | Notes |
 |---|---|---|
+| v1.1 | 2026-12-05 | Bluetooth rebuilt on the flow that works in open-source apps: small HID-only manager (no BLE GATT / RFCOMM / auto un-pairing), pair from the TV/PC or from the phone (system settings or by MAC address), clear HID-profile check, answers host report requests, typed text over Bluetooth (awaiting device test) |
 | v1.0 | 2026-12-04 | One unified app: one device list, one light single-page remote, automatic Wi-Fi or Bluetooth per device, phone stays discoverable for Bluetooth pairing, no Bluetooth scan, Hebrew / Russian / English (awaiting device test) |
 | v0.8 | 2026-12-04 | New default screen: Wi-Fi Android TV Remote v2 (discovery, 6-char pairing code, simple remote). Bluetooth mode kept as secondary (awaiting device test) |
 | v0.7 | 2026-12-04 | Connection self-repair: merge duplicate devices by name, Reset Bluetooth connection (Settings > Diagnostics), clearer recovery messages (awaiting device test) |
@@ -24,7 +25,7 @@
 
 - **One device row.** TVs found on your Wi-Fi (mDNS) and Bluetooth hosts that paired with the phone appear as chips in a single row. A TV known by both methods is one chip. Tap a chip to connect. Long press removes it.
 - **Wi-Fi (Android TV Remote Protocol v2).** First time: type the 6-character code shown on the TV. After that it reconnects by itself. Also supports typing text, app shortcuts (YouTube, Netflix, Prime, Disney+) and key hold-to-repeat.
-- **Bluetooth (HID).** The phone is a Bluetooth keyboard, mouse and media remote. It stays discoverable, so you pair **from the TV or PC** (Bluetooth settings, add device, pick the phone). No scan list in the app. After pairing the host shows up in the row to reconnect.
+- **Bluetooth (HID).** The phone is a Bluetooth keyboard, mouse and media remote (Bluetooth Classic HID Device profile). Three ways to link, all from the Bluetooth button: (1) the phone is visible and the TV/PC pairs to it, (2) pair from the phone in the system Bluetooth settings (best for TVs, as in BtRemote) and tap the host in the row, (3) enter the TV's Bluetooth address. The app never removes a pairing by itself. If the phone offers no HID profile (some makers, or the Developer options switch "Disable Bluetooth HID Device Profile") the app says so.
 - **If Wi-Fi fails and the same device is also paired over Bluetooth, the app tries Bluetooth.**
 - **One screen:** D-pad, back / home / menu, volume and channel, mute, power. Keyboard, numbers, media and (Bluetooth only) touchpad open from quick tiles.
 - **Languages:** Hebrew (RTL), Russian, English.
@@ -42,6 +43,7 @@ Built and checked by the compiler only. Not yet tested on a real phone, TV or PC
 | tronikos/androidtvremote2 | Apache-2.0 | Android TV Remote v2 protocol reference |
 | louis49/androidtv-remote | MIT | Protocol reference |
 | raghavk92/Kontroller | Apache-2.0 | Host-initiated Bluetooth HID pairing flow |
+| Atharok/BtRemote (GitLab) | GPL-3.0 | Learned the working flow (pair first, then HID connect, MAC entry). Nothing copied |
 | levhakobyan/OpenTV-Remote | MIT | Layout inspiration |
 | BouncyCastle (dependency) | MIT-style | Client certificate for pairing |
 
