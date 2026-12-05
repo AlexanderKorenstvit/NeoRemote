@@ -84,6 +84,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -189,6 +192,8 @@ fun NeoApp(vm: NeoViewModel, onMakeVisible: () -> Unit) {
     var showIp by remember { mutableStateOf(false) }
     var forget by remember { mutableStateOf<UnifiedDevice?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var showBt by remember { mutableStateOf(false) }
+    val hidReady by vm.hidReady.collectAsState()
 
     val connected = conn as? Conn.Connected
     val isBt = connected?.method == Method.BLUETOOTH
@@ -251,7 +256,7 @@ fun NeoApp(vm: NeoViewModel, onMakeVisible: () -> Unit) {
             }
 
             // status
-            StatusCard(vm, tx, conn, visible, devices.isEmpty(), onMakeVisible)
+            StatusCard(vm, tx, conn, visible, devices.isEmpty(), hidReady, onMakeVisible, onBluetooth = { showBt = true })
 
             // remote
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -279,6 +284,7 @@ fun NeoApp(vm: NeoViewModel, onMakeVisible: () -> Unit) {
 
             // quick access
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickTile(Modifier.weight(1f), Icons.Filled.Bluetooth, "Bluetooth") { showBt = true }
                 QuickTile(Modifier.weight(1f), Icons.Filled.Keyboard, tx.t("מקלדת", "Клавиатура", "Keyboard")) { sheet = Sheet.KEYBOARD }
                 QuickTile(Modifier.weight(1f), Icons.Filled.Dialpad, tx.t("מספרים", "Цифры", "Numbers")) { sheet = Sheet.NUMBERS }
                 QuickTile(Modifier.weight(1f), Icons.Filled.PermMedia, tx.t("מדיה", "Медиа", "Media")) { sheet = Sheet.MEDIA }
@@ -298,6 +304,7 @@ fun NeoApp(vm: NeoViewModel, onMakeVisible: () -> Unit) {
 
         sheet?.let { s -> RemoteSheet(s, vm, tx) { sheet = null } }
 
+        if (showBt) BtDialog(vm, tx, visible, hidReady, onMakeVisible, onClose = { showBt = false })
         if (showIp) IpDialog(tx, onDismiss = { showIp = false }, onGo = { showIp = false; vm.connectIp(it) })
         forget?.let { d ->
             AlertDialog(
@@ -341,7 +348,7 @@ private fun DeviceChip(d: UnifiedDevice, tx: Tx, onTap: () -> Unit, onLong: () -
 }
 
 @Composable
-private fun StatusCard(vm: NeoViewModel, tx: Tx, conn: Conn, visible: Boolean, noDevices: Boolean, onMakeVisible: () -> Unit) {
+private fun StatusCard(vm: NeoViewModel, tx: Tx, conn: Conn, visible: Boolean, noDevices: Boolean, hidReady: Boolean?, onMakeVisible: () -> Unit, onBluetooth: () -> Unit) {
     val phone = remember(visible) { vm.phoneName() }
     var code by remember { mutableStateOf("") }
     val shape = RoundedCornerShape(16.dp)
@@ -405,6 +412,14 @@ private fun StatusCard(vm: NeoViewModel, tx: Tx, conn: Conn, visible: Boolean, n
                     fontSize = 12.5.sp, color = Ink
                 )
             }
+        }
+        if (hidReady == false && conn !is Conn.NeedCode && conn !is Conn.Connected) {
+            Text(
+                tx.t("בטלפון הזה פרופיל Bluetooth HID לא זמין (בדוק באפשרויות מפתח, ראה כפתור Bluetooth).",
+                    "Bluetooth HID profile is not available on this phone (check Developer options, see the Bluetooth button).",
+                    "Профиль Bluetooth HID недоступен на этом телефоне (см. параметры разработчика, кнопка Bluetooth)."),
+                fontSize = 11.5.sp, color = Danger
+            )
         }
         if (conn !is Conn.NeedCode) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -598,4 +613,57 @@ private fun SheetIcon(modifier: Modifier, icon: ImageVector, onFire: () -> Unit)
     KeyBtn(modifier.height(52.dp), shape = RoundedCornerShape(16.dp), container = Field, pressedColor = Color(0xFFDDE1F2), flat = true, onFire = onFire) {
         Icon(icon, null, tint = Ink, modifier = Modifier.size(24.dp))
     }
+}
+
+@Composable
+private fun BtDialog(vm: NeoViewModel, tx: Tx, visible: Boolean, hidReady: Boolean?, onMakeVisible: () -> Unit, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var mac by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Bluetooth") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (hidReady == false) {
+                    Text(
+                        tx.t("בטלפון הזה פרופיל ה-HID לא זמין. באפשרויות מפתח כבה 'השבת פרופיל HID של Bluetooth' (או שם דומה), הפעל מחדש את הטלפון. אצל חלק מהיצרנים הוא חסום לגמרי, ואז Wi-Fi.",
+                            "The HID profile is not available on this phone. In Developer options turn off 'Disable Bluetooth HID Device Profile' (or similar) and restart. Some makers block it completely; use Wi-Fi then.",
+                            "Профиль HID недоступен на этом телефоне. В параметрах разработчика выключите отключение профиля HID Bluetooth и перезагрузите. У некоторых производителей он заблокирован, используйте Wi-Fi."),
+                        color = Danger, fontSize = 12.5.sp
+                    )
+                }
+                Text(tx.t("דרך 1: מהטלוויזיה או המחשב", "Способ 1: с ТВ или ПК", "Way 1: from the TV or PC"), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    tx.t("הטלפון גלוי. בטלוויזיה/מחשב: הגדרות Bluetooth, הוסף מכשיר, בחר את הטלפון ואשר בשני הצדדים.",
+                        "Телефон виден. На ТВ/ПК: настройки Bluetooth, добавить устройство, выберите телефон и подтвердите на обоих.",
+                        "The phone is visible. On the TV/PC: Bluetooth settings, add device, pick the phone, confirm on both."),
+                    fontSize = 12.5.sp
+                )
+                if (!visible) TextButton(onClick = onMakeVisible) { Text(tx.t("הפוך את הטלפון לגלוי", "Сделать телефон видимым", "Make the phone visible")) }
+                Text(tx.t("דרך 2: מהטלפון (מומלץ לטלוויזיה)", "Способ 2: с телефона (лучше для ТВ)", "Way 2: from the phone (best for TVs)"), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    tx.t("בטלוויזיה היכנס להגדרות Bluetooth (או הוספת אביזר) והשאר את המסך פתוח. כאן לחץ 'הגדרות Bluetooth', הצמד את הטלוויזיה, חזור לאפליקציה ולחץ עליה בשורה.",
+                        "На ТВ откройте настройки Bluetooth (или добавить аксессуар) и оставьте экран. Здесь нажмите 'Настройки Bluetooth', сопрягите ТВ, вернитесь и нажмите на него в списке.",
+                        "On the TV open Bluetooth settings (or Add accessory) and leave the screen open. Here tap 'Bluetooth settings', pair the TV, come back and tap it in the row."),
+                    fontSize = 12.5.sp
+                )
+                TextButton(onClick = { try { ctx.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (_: Exception) {} }) {
+                    Text(tx.t("פתח הגדרות Bluetooth", "Открыть настройки Bluetooth", "Open Bluetooth settings"))
+                }
+                Text(tx.t("דרך 3: לפי כתובת (טלוויזיה שלא מופיעה)", "Способ 3: по адресу (ТВ не виден)", "Way 3: by address (TV not visible)"), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    tx.t("כתובת ה-Bluetooth של הטלוויזיה נמצאת בהגדרות, מידע.",
+                        "Адрес Bluetooth ТВ находится в настройках, информация.",
+                        "The TV's Bluetooth address is in Settings, About."),
+                    fontSize = 12.5.sp
+                )
+                OutlinedTextField(
+                    value = mac, onValueChange = { mac = it.uppercase().take(17) }, singleLine = true,
+                    label = { Text("AA:BB:CC:DD:EE:FF") }, modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(onClick = { vm.pairBtAddress(mac); onClose() }) { Text(tx.t("התחבר לפי כתובת", "Подключить по адресу", "Connect by address")) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(tx.t("סגור", "Закрыть", "Close")) } }
+    )
 }
